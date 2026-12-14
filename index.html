@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣半導體供應鏈模擬 | Taiwan Semiconductor Chain</title>
+<style>
+:root{--bg:#0b1220;--panel:#131e33;--panel2:#0f1830;--ink:#e8eef8;--mut:#9db0cc;--acc:#38bdf8;--acc2:#f59e0b;--bad:#f87171;--ok:#34d399;--line:#24365a}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:linear-gradient(180deg,#0b1220,#0d1730 60%,#0b1220);color:var(--ink)}
+.wrap{max-width:1080px;margin:0 auto;padding:16px}
+header{padding:22px 4px 8px}h1{margin:0;font-size:clamp(24px,5vw,38px);letter-spacing:.02em}
+.sub{color:var(--mut);margin:6px 0 0;line-height:1.6}
+.badge{display:inline-block;background:#3b2f10;color:#fcd34d;border:1px solid #92600a;border-radius:999px;padding:2px 10px;font-size:12px;margin-top:10px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px;margin-top:14px}
+@media(min-width:860px){.grid{grid-template-columns:330px 1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{margin:0 0 12px;font-size:17px}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select{width:100%;padding:8px;border-radius:8px;background:var(--panel2);color:var(--ink);border:1px solid var(--line)}
+button{background:var(--acc);color:#06202f;border:0;border-radius:9px;padding:9px 14px;font-weight:700;cursor:pointer;margin:14px 6px 0 0}
+button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:22px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
+.stat .u{font-size:12px;color:var(--mut)}
+canvas{width:100%;height:auto;display:block;background:var(--panel2);border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+.bar{height:8px;background:#1c2c4d;border-radius:99px;overflow:hidden;min-width:70px}
+.bar i{display:block;height:100%;background:var(--acc)}
+.bar.hot i{background:var(--bad)}.bar.warm i{background:var(--acc2)}
+.note{color:var(--mut);font-size:13px;line-height:1.7}
+footer{color:var(--mut);font-size:12.5px;line-height:1.7;border-top:1px solid var(--line);margin-top:22px;padding:16px 4px 30px}
+.warn{color:#fcd34d}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>台灣半導體供應鏈模擬</h1>
+<p class="sub">Taiwan Semiconductor Chain — 產能排隊、水電資源約束與瓶頸傳播的互動模型：調整需求、晶圓廠產能、供水與供電，看哪一個環節先塞車、衝擊如何沿供應鏈擴散。</p>
+<span class="badge">⚠️ 示意模型 · 非官方 · 不含任何真實廠商數據</span>
+</header>
+
+<div class="grid">
+<section class="card" aria-label="參數控制">
+<h2>🎛️ 參數控制</h2>
+<label>市場需求（千片/月）<b id="v-demand"></b></label>
+<input type="range" id="in-demand" min="40" max="160" step="1" value="100">
+<label>晶圓製造名目產能（千片/月）<b id="v-fab"></b></label>
+<input type="range" id="in-fab" min="60" max="180" step="1" value="120">
+<label>供水可用率（旱象）<b id="v-water"></b></label>
+<input type="range" id="in-water" min="30" max="110" step="1" value="100">
+<label>供電可用率（限電）<b id="v-power"></b></label>
+<input type="range" id="in-power" min="30" max="110" step="1" value="100">
+<label>先進封裝產能（千片/月）<b id="v-pkg"></b></label>
+<input type="range" id="in-pkg" min="50" max="180" step="1" value="110">
+<label>到達/製程變異係數 c<sub>a</sub>=c<sub>e</sub><b id="v-cv"></b></label>
+<input type="range" id="in-cv" min="0" max="20" step="1" value="10">
+<label>衝擊環節</label>
+<select id="in-shock-stage">
+<option value="-1">無衝擊</option>
+<option value="0">IC 設計</option><option value="1">光罩</option>
+<option value="2" selected>晶圓製造</option><option value="3">先進封裝</option>
+<option value="4">測試</option><option value="5">系統整合</option>
+</select>
+<label>衝擊強度（產能損失 %）<b id="v-shock"></b></label>
+<input type="range" id="in-shock" min="0" max="90" step="5" value="50">
+<label>衝擊持續（週）<b id="v-shockw"></b></label>
+<input type="range" id="in-shockw" min="1" max="16" step="1" value="6">
+<button id="btn-run">▶ 重新模擬</button>
+<button id="btn-preset-drought" class="ghost">情境：大旱</button>
+<button id="btn-preset-surge" class="ghost">情境：需求暴增</button>
+<p class="note">模型：每環節以利用率 ρ=需求/有效產能 描述負荷，排隊等待用 Kingman 公式 W<sub>q</sub>=(ρ/(1−ρ))·((c<sub>a</sub>²+c<sub>e</sub>²)/2)·τ；晶圓廠有效產能同時受名目產能、用水與用電三者最小值約束。衝擊模擬以週為步階推進各環節存貨/積壓，下游會因上游斷供而餓死（starvation），衝擊結束後積壓逐步消化。</p>
+</section>
+
+<div>
+<section class="card">
+<h2>📊 系統總覽（示意單位）</h2>
+<div class="stats">
+<div class="stat"><div class="k">系統產出</div><div class="v" id="s-throughput">–</div><div class="u">千片/月</div></div>
+<div class="stat"><div class="k">瓶頸環節</div><div class="v" id="s-bottleneck" style="font-size:17px">–</div><div class="u" id="s-bottleneck-rho"></div></div>
+<div class="stat"><div class="k">總前置時間</div><div class="v" id="s-lead">–</div><div class="u">週（製程+排隊）</div></div>
+<div class="stat"><div class="k">晶圓廠有效產能</div><div class="v" id="s-fabeff">–</div><div class="u" id="s-fablimit"></div></div>
+<div class="stat"><div class="k">衝擊累計延遲</div><div class="v" id="s-loss">–</div><div class="u">千片·週（累積產出落差面積）</div></div>
+<div class="stat"><div class="k">積壓恢復時間</div><div class="v" id="s-recover">–</div><div class="u">週</div></div>
+</div>
+</section>
+
+<section class="card" style="margin-top:14px">
+<h2>🔗 各環節負荷與排隊</h2>
+<div style="overflow-x:auto"><table>
+<thead><tr><th>環節</th><th>有效產能</th><th>利用率 ρ</th><th></th><th>排隊等待（週）</th><th>製程（週）</th></tr></thead>
+<tbody id="tbl-stages"></tbody>
+</table></div>
+<p class="note" id="note-bottleneck"></p>
+</section>
+
+<section class="card" style="margin-top:14px">
+<h2>📈 衝擊傳播：每週產出與總積壓（52 週）</h2>
+<canvas id="cv-chart" width="860" height="340"></canvas>
+<p class="note">藍線＝系統每週產出（千片/週，右軸積壓為橘線）。衝擊發生在第 5 週；注意下游產出下跌的時間落差——這就是瓶頸傳播與長鞭效應的雛形。</p>
+</section>
+</div>
+</div>
+
+<footer>
+<strong>免責聲明（Disclaimer）：</strong>本頁為教學與示意用途的簡化模型，<span class="warn">非官方資訊</span>，所有產能、用水、用電與需求數字皆為虛構示意值，<span class="warn">不含任何真實廠商數據</span>，不代表任何企業、園區或政府機關之實際狀況，亦不構成投資建議。真實供應鏈涉及多廠、多產品與合約配置，遠比本模型複雜。
+</footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+/* ---------- deterministic RNG (mulberry32) ---------- */
+function createRng(seed){var a=(seed>>>0)||1;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+/* ---------- queueing core ---------- */
+// Kingman / VUT equation: mean queue wait for G/G/1.
+function kingmanWait(rho,ca,ce,tau){
+  if(rho<=0)return 0;
+  if(rho>=1)return Infinity;           // unstable queue
+  return (rho/(1-rho))*((ca*ca+ce*ce)/2)*tau;
+}
+// Little's law: L = lambda * W
+function littlesLaw(lambda,W){return lambda*W;}
+
+/* ---------- chain definition (illustrative units: 千片/月) ---------- */
+// waterPerUnit / powerPerUnit only bind the fab stage in this toy model.
+var BASE_STAGES=[
+ {id:"design", name:"IC 設計",   capacity:150, tau:6.0},
+ {id:"mask",   name:"光罩",      capacity:140, tau:2.0},
+ {id:"fab",    name:"晶圓製造",  capacity:120, tau:10.0, waterPerUnit:0.90, powerPerUnit:1.10},
+ {id:"pkg",    name:"先進封裝",  capacity:110, tau:4.0},
+ {id:"test",   name:"測試",      capacity:135, tau:2.0},
+ {id:"system", name:"系統整合",  capacity:145, tau:3.0}
+];
+// Illustrative resource pools at 100% availability (arbitrary 示意 units).
+var WATER_POOL=130, POWER_POOL=150;
+
+function defaultParams(){
+  return {demand:100, fabCapacity:120, pkgCapacity:110,
+          waterPct:100, powerPct:100, cv:1.0,
+          shockStage:2, shockPct:50, shockWeeks:6, shockStartWeek:5, weeks:52, seed:42};
+}
+
+// Effective capacity of one stage under resource constraints.
+function effectiveCapacity(stage,params){
+  var cap=stage.capacity, limit="名目產能";
+  if(stage.id==="fab"){
+    cap=params.fabCapacity;
+    var byWater=(WATER_POOL*params.waterPct/100)/stage.waterPerUnit;
+    var byPower=(POWER_POOL*params.powerPct/100)/stage.powerPerUnit;
+    if(byWater<cap){cap=byWater;limit="供水";}
+    if(byPower<cap){cap=byPower;limit="供電";}
+  }
+  if(stage.id==="pkg")cap=params.pkgCapacity;
+  return {capacity:cap, limit:limit};
+}
+
+function analyzeChain(params){
+  var p=Object.assign(defaultParams(),params||{});
+  var stages=BASE_STAGES.map(function(s){
+    var eff=effectiveCapacity(s,p);
+    var rho=p.demand/eff.capacity;
+    var wait=kingmanWait(Math.min(rho,0.999999),p.cv,p.cv,s.tau);
+    return {id:s.id,name:s.name,tau:s.tau,capacity:eff.capacity,limit:eff.limit,
+            rho:rho,wait:wait,lead:s.tau+wait,
+            wip:littlesLaw(p.demand/4.345,(s.tau+wait))}; // 千片 in system (weekly lambda)
+  });
+  var bottleneck=stages[0];
+  stages.forEach(function(s){if(s.rho>bottleneck.rho)bottleneck=s;});
+  var minCap=Math.min.apply(null,stages.map(function(s){return s.capacity;}));
+  var throughput=Math.min(p.demand,minCap);
+  var totalLead=stages.reduce(function(a,s){return a+s.lead;},0);
+  var totalWait=stages.reduce(function(a,s){return a+s.wait;},0);
+  return {params:p,stages:stages,bottleneck:bottleneck,throughput:throughput,
+          minCapacity:minCap,totalLeadTime:totalLead,totalWait:totalWait,
+          stable:bottleneck.rho<1};
+}
+
+/* ---------- discrete-time bottleneck propagation ----------
+   Weekly steps. Each stage holds a backlog (work waiting). Inflow to
+   stage 0 is demand; inflow to stage i is output of stage i-1.
+   Output_i = min(backlog_i + inflow_i, weeklyCapacity_i * shockFactor).
+   A shock cuts one stage's capacity; downstream stages then starve,
+   upstream backlogs pile up, and recovery takes extra weeks.        */
+function simulate(params){
+  var p=Object.assign(defaultParams(),params||{});
+  var analysis=analyzeChain(p);
+  var weeklyCap=analysis.stages.map(function(s){return s.capacity/4.345;});
+  var weeklyDemand=p.demand/4.345;
+  function run(withShock){
+    var backlog=analysis.stages.map(function(){return 0;});
+    var out=[],backlogTot=[],stageBacklog=[],cumSeries=[];
+    var cumOut=0;
+    for(var w=0;w<p.weeks;w++){
+      var inflow=weeklyDemand, sysOut=0;
+      for(var i=0;i<weeklyCap.length;i++){
+        var cap=weeklyCap[i];
+        if(withShock&&i===p.shockStage&&w>=p.shockStartWeek&&w<p.shockStartWeek+p.shockWeeks)
+          cap*=Math.max(0,1-p.shockPct/100);
+        var avail=backlog[i]+inflow;
+        var produced=Math.min(avail,cap);
+        backlog[i]=avail-produced;
+        inflow=produced; sysOut=produced;
+      }
+      cumOut+=sysOut;
+      cumSeries.push(cumOut);
+      out.push(sysOut);
+      backlogTot.push(backlog.reduce(function(a,b){return a+b;},0));
+      stageBacklog.push(backlog.slice());
+    }
+    return {output:out,backlog:backlogTot,stageBacklog:stageBacklog,cumOut:cumOut,cumSeries:cumSeries};
+  }
+  var shocked=run(true), baseline=run(false);
+  // recovery: first week after shock end where backlog returns near baseline
+  var recover=null;
+  if(p.shockStage>=0&&p.shockPct>0){
+    for(var w=p.shockStartWeek+p.shockWeeks;w<p.weeks;w++){
+      if(shocked.backlog[w]<=baseline.backlog[w]+0.5){recover=w-p.shockStartWeek;break;}
+    }
+    if(recover===null)recover=p.weeks-p.shockStartWeek; // not recovered in horizon
+  }else recover=0;
+  return {params:p,analysis:analysis,output:shocked.output,backlog:shocked.backlog,
+          stageBacklog:shocked.stageBacklog,baselineOutput:baseline.output,
+          baselineBacklog:baseline.backlog,
+          cumOut:shocked.cumOut,baselineCumOut:baseline.cumOut,
+          // integrated delay: area between cumulative-output curves (千片·週).
+          // (End-of-horizon output nearly catches up; the delay is the real cost.)
+          loss:baseline.cumSeries.reduce(function(a,c,w){return a+Math.max(0,c-shocked.cumSeries[w]);},0),
+          finalShortfall:baseline.cumOut-shocked.cumOut,recoveryWeeks:recover};
+}
+
+/* ---------- UI ---------- */
+function $(id){return document.getElementById(id);}
+function fmt(x,d){return isFinite(x)?x.toFixed(d==null?1:d):"∞";}
+function readParams(){
+  return {demand:+$("in-demand").value,fabCapacity:+$("in-fab").value,
+    pkgCapacity:+$("in-pkg").value,waterPct:+$("in-water").value,
+    powerPct:+$("in-power").value,cv:+$("in-cv").value/10,
+    shockStage:+$("in-shock-stage").value,shockPct:+$("in-shock").value,
+    shockWeeks:+$("in-shockw").value};
+}
+function drawChart(sim){
+  var cv=$("cv-chart"); if(!cv||!cv.getContext)return;
+  var ctx=null; try{ctx=cv.getContext("2d");}catch(e){}
+  if(!ctx)return;
+  var W=cv.width,H=cv.height,pad=44;
+  ctx.clearRect(0,0,W,H);
+  var maxOut=Math.max.apply(null,sim.baselineOutput.concat(sim.output))*1.15||1;
+  var maxBack=Math.max.apply(null,sim.backlog)*1.15||1;
+  function X(w){return pad+(W-pad-14)*w/(sim.output.length-1);}
+  function Yo(v){return H-30-(H-58)*v/maxOut;}
+  function Yb(v){return H-30-(H-58)*v/maxBack;}
+  ctx.strokeStyle="#24365a";ctx.fillStyle="#9db0cc";ctx.font="12px system-ui";
+  for(var g=0;g<=4;g++){var y=28+(H-58)*g/4;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W-14,y);ctx.stroke();
+    ctx.fillText(fmt(maxOut*(1-g/4),0),8,y+4);}
+  ctx.fillText("週 →",W-44,H-8);
+  // shock window
+  var p=sim.params;
+  if(p.shockStage>=0&&p.shockPct>0){
+    ctx.fillStyle="rgba(248,113,113,.13)";
+    ctx.fillRect(X(p.shockStartWeek),28,X(Math.min(p.shockStartWeek+p.shockWeeks,p.weeks-1))-X(p.shockStartWeek),H-58);
+    ctx.fillStyle="#f87171";ctx.fillText("衝擊",X(p.shockStartWeek)+4,42);
+  }
+  function line(data,Y,color,width){
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+    data.forEach(function(v,w){var x=X(w),y=Y(v);w?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    ctx.stroke();ctx.lineWidth=1;
+  }
+  line(sim.baselineOutput,Yo,"#47597a",1.5);
+  line(sim.output,Yo,"#38bdf8",2.5);
+  line(sim.backlog,Yb,"#f59e0b",2.5);
+  ctx.fillStyle="#38bdf8";ctx.fillText("— 每週產出",pad+6,42);
+  ctx.fillStyle="#f59e0b";ctx.fillText("— 總積壓",pad+96,42);
+  ctx.fillStyle="#9db0cc";ctx.fillText("— 無衝擊產出",pad+176,42);
+}
+function render(){
+  var p=readParams();
+  $("v-demand").textContent=p.demand;$("v-fab").textContent=p.fabCapacity;
+  $("v-water").textContent=p.waterPct+"%";$("v-power").textContent=p.powerPct+"%";
+  $("v-pkg").textContent=p.pkgCapacity;$("v-cv").textContent=p.cv.toFixed(1);
+  $("v-shock").textContent=p.shockPct+"%";$("v-shockw").textContent=p.shockWeeks;
+  var sim=simulate(p),a=sim.analysis;
+  $("s-throughput").textContent=fmt(a.throughput,0);
+  $("s-bottleneck").textContent=a.bottleneck.name;
+  $("s-bottleneck-rho").textContent="ρ = "+fmt(a.bottleneck.rho,2)+(a.stable?"":"（不穩定！）");
+  $("s-lead").textContent=fmt(a.totalLeadTime,1);
+  var fab=a.stages[2];
+  $("s-fabeff").textContent=fmt(fab.capacity,0);
+  $("s-fablimit").textContent="受限於："+fab.limit;
+  $("s-loss").textContent=fmt(sim.loss,0);
+  $("s-recover").textContent=sim.recoveryWeeks;
+  $("tbl-stages").innerHTML=a.stages.map(function(s){
+    var cls=s.rho>=0.95?"hot":(s.rho>=0.8?"warm":"");
+    return "<tr><td>"+s.name+(s===a.bottleneck?" 🔴":"")+"</td><td>"+fmt(s.capacity,0)+
+      "</td><td>"+fmt(s.rho,2)+"</td><td><div class='bar "+cls+"'><i style='width:"+
+      Math.min(100,s.rho*100)+"%'></i></div></td><td>"+fmt(s.wait,1)+"</td><td>"+fmt(s.tau,1)+"</td></tr>";
+  }).join("");
+  $("note-bottleneck").textContent=a.stable?
+    "瓶頸是「"+a.bottleneck.name+"」（ρ="+fmt(a.bottleneck.rho,2)+"）：利用率越接近 1，Kingman 等待時間以 1/(1−ρ) 暴增——這就是產能吃緊時交期突然拉長的數學原因。提升非瓶頸環節產能對系統產出幾乎沒有幫助（限制理論 TOC）。":
+    "⚠️ 瓶頸利用率 ρ≥1：需求超過有效產能，積壓將無限增長（佇列不穩定）。請降低需求或提升瓶頸產能/資源。";
+  drawChart(sim);
+  return sim;
+}
+["in-demand","in-fab","in-water","in-power","in-pkg","in-cv","in-shock","in-shockw","in-shock-stage"]
+ .forEach(function(id){var el=$(id);if(el)el.addEventListener("input",render);});
+var br=$("btn-run"); if(br)br.addEventListener("click",render);
+var pd=$("btn-preset-drought"); if(pd)pd.addEventListener("click",function(){
+  $("in-water").value=55;$("in-power").value=85;$("in-shock-stage").value=-1;render();});
+var ps=$("btn-preset-surge"); if(ps)ps.addEventListener("click",function(){
+  $("in-demand").value=145;$("in-water").value=100;$("in-power").value=100;render();});
+render();
+
+window.__app={createRng:createRng,kingmanWait:kingmanWait,littlesLaw:littlesLaw,
+  BASE_STAGES:BASE_STAGES,WATER_POOL:WATER_POOL,POWER_POOL:POWER_POOL,
+  defaultParams:defaultParams,effectiveCapacity:effectiveCapacity,
+  analyzeChain:analyzeChain,simulate:simulate,render:render};
+})();
+</script>
+</body>
+</html>
